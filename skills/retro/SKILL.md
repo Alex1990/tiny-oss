@@ -31,7 +31,36 @@ Trigger: a task the loop produced was rejected or badly failed.
    if that fails too, state in the report that the transcripts were not consumed —
    never present an unread corpus as "no signals".
 
-### No-delta mode (check before anything else)
+### Stale outbox patches (before anything else)
+An outbox patch is a delivery mechanism, and one that nothing applies is a defect in the
+loop — not a finding. Three weekly retros staged `state/escalations/outbox-bundle-*`
+(2026-11-02, -11-09, -11-16) and none was applied, because a system-level run has no task
+to open a PR from; the inventory kept growing while `main` did not move (issue #99). So
+this check runs first — before the no-delta short-circuit and before step 4's levers —
+and it takes the run's single proposal issue ahead of any other candidate:
+
+1. List the patches and read their age off the filename (`<topic>-YYYY-MM-DD.patch`); a
+   patch without a date is skipped, never guessed from mtime.
+2. A patch is **live** only if `git apply --check state/escalations/<name>.patch` passes
+   at HEAD **and** `state/escalations/README.md` does not mark it superseded, rotted or
+   a post-bundle delta (§0b/§3). A bundle that a newer bundle already contains is
+   history, not a delivery candidate.
+3. If a live patch is **older than 14 days**, file this run's one proposal issue about
+   the **oldest** of them (`proposal: { title, body }` in the result file → a forced
+   `needs-triage` issue, `docs/norms/ops.md` "Where a system-level finding goes"). The
+   body names the artifact path, its age, the exact `git apply --check` result, what it
+   fixes in one paragraph, and the human action it needs — including any part only a
+   human can do (a `.github/workflows/**` hunk the job token cannot push). Keep the
+   title stable (patch name + "older than 14 days"), with no date or age in it, so the
+   host's duplicate check treats the next sweep's filing as already done.
+4. Otherwise carry the patch forward and state its age in the report, so the next run
+   sees it crossing the line.
+
+A filed proposal does not retire the artifact — only a merge does. Never delete or
+rewrite a staged patch to "resolve" it; the state layer is append-only and the next
+sweep re-measures applicability anyway.
+
+### No-delta mode (after the stale-outbox check)
 1. Compute a **delta fingerprint** and compare it with the `fingerprint` recorded by
    the previous `state/metrics/retro-*.json`: `head`, `originMain`, the open issue/PR
    numbers with their `updatedAt`, task-status counts, and the `acceptance.jsonl` row
@@ -53,7 +82,8 @@ Trigger: a task the loop produced was rejected or badly failed.
      at HEAD, `npx oxlint scripts/loop` is unchanged — and record this week's run and
      token delta;
    - repeat the carried-forward proposals with a pointer to the previous retro instead
-     of re-deriving them, and write no new proposal;
+     of re-deriving them, and write no new proposal — unless the stale-outbox check
+     above already claimed this run's one issue slot;
    - report that the week had no delta, then skip to step 5.
    Fail open: if the fingerprint is missing or cannot be computed (no previous retro,
    `gh` unavailable, a different run store), or if any non-merge commit, task-bearing
@@ -101,3 +131,5 @@ Trigger: a task the loop produced was rejected or badly failed.
 - Every signal in the mining report is either a proposal or an explicitly
   dismissed finding — none silently dropped, none carried twice without an
   escalation.
+- Any outbox patch that is live and older than 14 days is this run's proposal
+  issue, or is reported with its age; no patch is dropped from the inventory.
