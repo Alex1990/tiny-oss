@@ -58,10 +58,20 @@ approving the behaviour change it hides.
   still green?
 - Edge cases: empty inputs, part boundary, resumable-upload checkpoint,
   non-browser transports, tree-shaking impact (no cross-provider references).
+- **New parse/limit/filter paths** (CLI args, page walks, response parsing): name the
+  input that breaks the new path — a value-less flag, an empty page, an oversize or
+  partial payload, a non-zero exit from a chained command — and check it is handled
+  or disclosed. This was the single largest problem type in the first transcribed
+  review window (7 of 25 findings, `state/metrics/review-problems.jsonl`).
 
 ## Reviewer B — Standards, safety & maintainability
 - Conforms to AGENTS.md architecture & hard constraints (signer oracle pinning,
   self-contained entries).
+- **Re-run the two or three commands quoted under "Proof it works"** and compare the
+  numbers with the body. A proof number that no longer reproduces at the reviewed head
+  is a finding (L2 when it is the change's headline evidence, L3 when it understates).
+  Stale or unreproducible proof was one of three tied types in the first transcribed
+  window (4 of 25 findings).
 - Docs updated where behavior/options changed (README/API/UPGRADING).
 - No secrets, no dangerous patterns, no silent behavior changes.
 - Naming/types consistent with `src/types.ts` conventions.
@@ -72,6 +82,19 @@ approving the behaviour change it hides.
 - Severity: L1 must-fix / L2 should-fix / L3 nit
 - Put the problem list in the result file's `comment` field; the host copies it into
   the PR comment.
+- **Append every problem to `state/metrics/review-problems.jsonl`**, one JSON object per
+  line, in one `cat >> … <<'EOF'` write (the two reviewer processes run in parallel and
+  a per-line append is the only safe shape):
+
+  ```json
+  {"at":"<ISO>","runId":"r-…","pr":82,"lens":"a","severity":"L1",
+   "type":"edge-case|proof-drift|semantics|docs-drift|disclosure|units|redaction|coverage|gate-scope",
+   "file":"scripts/loop/x.mjs:12","summary":"one line, the same words as the finding"}
+  ```
+
+  The verdict is ephemeral (the PR closes, the label moves on); this file is the only
+  durable record of what the reviews actually catch, and the weekly retro turns its
+  top types into checks. L3s are recorded too — they are what shows a lens is awake.
 
 ## Resolution (the host, after both runs)
 - Merge the two verdicts: both `approve` → `autoReview: pass` in the run record
@@ -93,3 +116,6 @@ approving the behaviour change it hides.
 - Both reviewer runs issued a verdict into their own session and result file; all
   L1/L2 problems resolved or explicitly declined with reasons; `verify` gates green;
   verdict recorded in the run log.
+- Every problem the review found is appended to `state/metrics/review-problems.jsonl`
+  (`severity` + `type` + `file` at minimum): the findings survive the PR, which is the
+  only way a later retro can tell which types keep recurring.

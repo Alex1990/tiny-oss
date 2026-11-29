@@ -253,6 +253,36 @@ function validatePush({ writeLevel, stage, taskId, push }) {
 }
 
 /**
+ * A system-level run's proposal (see `planProposalIssue` in `shared/state.mjs`).
+ *
+ * Checked here rather than only in the state layer for the same reason
+ * `validatePush` exists: a malformed proposal is an agent error worth surfacing, not
+ * a silent no-op, and `writeLevel !== 'auto'` (report-only) must never file anything.
+ * The bias is deliberate — a refused proposal still leaves the run `completed` and the
+ * finding in the report, so this gate can only reduce noise, never lose the analysis.
+ */
+function validateProposal({ writeLevel, stage, proposal }) {
+  if (writeLevel !== 'auto') {
+    return { ok: false, reason:
+      `stage=${stage} cannot file an issue at writeLevel=${writeLevel}: the report `
+      + 'boundary forbids the write; the report carries the proposal instead' };
+  }
+  if (!proposal || typeof proposal !== 'object') {
+    return { ok: false, reason: 'no "proposal" object in the result file' };
+  }
+  const title = String(proposal.title ?? '').trim();
+  const body = String(proposal.body ?? '').trim();
+  if (!title) return { ok: false, reason: 'the proposal title is empty' };
+  if (title.length > 120) return { ok: false, reason: 'the proposal title exceeds 120 characters' };
+  if (body.length < 200) {
+    return { ok: false, reason:
+      `the proposal body is ${body.length} characters; a filed proposal needs evidence next `
+      + 'to it, not a one-liner (minimum 200)' };
+  }
+  return { ok: true, proposal: { title, body } };
+}
+
+/**
  * Hand a triaged task to the stage that implements it.
  *
  * The obvious mechanism — let triage's `ready-for-agent` label raise an
@@ -461,6 +491,19 @@ async function doRun({ decision, ctx, repo, writeLevel }) {
     }
   }
 
+  // A system-level run may file one proposal issue; a task-bearing run never (its
+  // findings belong to its own task or PR, and a second write surface would let a
+  // stage file work outside the item a human is already looking at).
+  let proposal = null;
+  if (isSystem && result?.proposal) {
+    const v = validateProposal({ writeLevel, stage, proposal: result.proposal });
+    if (v.ok) proposal = v.proposal;
+    else {
+      note = `${note ? `${note} — ` : ''}proposal not filed: ${v.reason}`;
+      warn(`[loop] warn: ${note}`);
+    }
+  }
+
   const { task: done, actions, outcome: finalOutcome } = await finishRun(S, {
     runId: rid, outcome, note,
     comment: result?.comment ?? null,
@@ -469,6 +512,8 @@ async function doRun({ decision, ctx, repo, writeLevel }) {
     // The agent's PR proposal; only `pr-opened` uses it, and the host (not the agent)
     // pushes the branch and opens the PR — see planActions/applyActions.
     push,
+    proposal,
+    repo,
     tokens: usage?.totalTokens ?? null,
     writeLevel, cwd: ROOT, log, warn,
   });
@@ -640,10 +685,21 @@ async function main() {
   return 0; // noop / inbox-only / metrics / terminal / a completed run all exit successfully
 }
 
-main()
-  .then((code) => process.exit(code))
-  .catch(async (e) => {
-    console.error(`[loop] error: ${e?.stack ?? e}`);
-    await writeStepSummary(`## Loop — FAILED\n\n\`\`\`\n${e?.message ?? e}\n\`\`\`\n`).catch(() => {});
-    process.exit(1);
-  });
+// Only run when executed as a script. Without this guard, *importing* this module
+// starts a whole loop run: on 2026-11-23 the retro run `r-20261123-130228-v3oe` did
+// `node -e "import('./scripts/loop/entry.mjs')"` to check that the module still loads
+// after a patch, and the host opened a proposal issue (#99) and spent 114 170 tokens of
+// a nested run — under the *retro's* job token, so no human asked for it. Importing a
+// module must not be able to write to GitHub, spend budget or advance state.
+const invokedAsScript = Boolean(process.argv[1])
+  && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (invokedAsScript) {
+  main()
+    .then((code) => process.exit(code))
+    .catch(async (e) => {
+      console.error(`[loop] error: ${e?.stack ?? e}`);
+      await writeStepSummary(`## Loop — FAILED\n\n\`\`\`\n${e?.message ?? e}\n\`\`\`\n`).catch(() => {});
+      process.exit(1);
+    });
+}

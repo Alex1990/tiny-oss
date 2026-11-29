@@ -10,10 +10,13 @@ description: Run the repo's full check gates (lint, format, types, tests, build)
 ## Gates (from package.json)
 1. `pnpm lint`
 2. `pnpm fmt:check` (auto-fix with `pnpm fmt`)
-3. `pnpm check:types`
-4. `pnpm test` (unit + signature oracle specs; integration specs need
+3. `pnpm build` — before `check:types`: the type specs import `../dist/*`, so on a
+   fresh checkout `check:types` fails with `Cannot find module '../dist/tiny-oss.es'`
+   and on a stale `dist/` it fails with spurious `Unused '@ts-expect-error'` errors
+   even though the tree is clean
+4. `pnpm check:types`
+5. `pnpm test` (unit + signature oracle specs; integration specs need
    `pnpm serve` first — see AGENTS.md)
-5. `pnpm build`
 
 ## Steps
 1. Run each gate. Fix what it reports — formatting/lint/type issues are fixed

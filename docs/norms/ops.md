@@ -47,6 +47,22 @@ Consequence to keep in mind when auditing scopes: the loop can start its own
 workflows. It still cannot change `main` (ruleset) and cannot edit workflow files
 (no `workflows` permission exists to grant).
 
+### Where a system-level finding goes
+
+A `sweep`, `retro-scheduled` or `retro-immediate` run has no task id, so it used to
+have no GitHub write at all: its findings accumulated in `state/ANOMALIES.md` and
+`state/escalations/*.patch`, which nothing applies. Between 2026-10-21 and 2026-11-02
+that staging area grew to eight applicable patches and three ready-to-file issue
+bodies while `main` did not move once.
+
+So a system-level stage may now file **exactly one** issue per run, from the
+`proposal: { title, body }` object in its result file. The host forces the label to
+`needs-triage` — never `ready-for-agent` — so a proposal enters the human inbox and
+the loop can never claim work it just proposed itself. The body carries the stage and
+run id, and a title already open is treated as filed (idempotent). Task-bearing stages
+never file: their findings belong to the task or PR a human is already reading.
+See `planProposalIssue` in `scripts/loop/shared/state.mjs`.
+
 ## Run ritual
 
 Opening (always):
@@ -110,6 +126,29 @@ is refused and downgraded to `failed` (`entry.mjs` `validatePush`), so a newly o
 loop PR always carries all four. The same evidence is collected in the run record
 (`skills/verify/SKILL.md`). A reviewer that receives a loop PR missing a section
 returns `request-changes` before any line-level review (`skills/review/SKILL.md`).
+
+## Tool facts that cost runs
+
+Three of them accounted for roughly a fifth of the failed tool calls in the
+2026-10-26 session-mining corpus (10 `git`, 3 `gh-field`, part of the 31
+`command-failed`), each one a wasted turn in an otherwise healthy run. Learn them
+here instead of rediscovering them per stage:
+
+- **The sandbox clone is shallow (`--depth=1`).** Only the fetched tips exist, so
+  `git log --oneline` shows one commit, `git cat-file`/`git show <sha>` fail for any
+  other commit, and `git diff origin/main...HEAD` fails with `no merge base` when HEAD
+  is a PR head. Ask GitHub instead:
+  `gh api "repos/:owner/:repo/commits?path=<p>" -q '.[0]'` for "what last touched this",
+  and `gh api "repos/:owner/:repo/contents/<p>?ref=<sha>"` to read a file at a PR head.
+- **`authorAssociation` is not a `gh … view --json` field** (not on `gh pr view`, not
+  on `gh issue view`, checked on gh 2.102.0). It lives in the REST payload:
+  `gh api repos/:owner/:repo/issues/<n> -q .author_association` works for issues and
+  PRs alike; `gh pr view <n> --json comments` exposes it per comment. gh prints the
+  full supported field list on an unknown field, so a typo is a whole failed call.
+- **A non-zero exit is not always a failure.** `grep -c` exits 1 on no match and
+  `diff` exits 1 on any difference, so a chained `… && grep -c x file` reports
+  "Command exited with code 1" for a command that did its job. Use `|| true`, or
+  `grep -c … || echo 0`, when the count is the output rather than a predicate.
 
 ## Quick rules
 

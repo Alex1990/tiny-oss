@@ -68,8 +68,11 @@ export async function runDoubleReview({
     const events = parseEvents(res.stdout);
     const { usage, stopReason, toolCalls, turns } = summarize(events);
     // The reviewer writes its own result file (read-only tools, so via `bash`); a
-    // missing file is handled by mergeReviews, never treated as approval.
-    const result = await readJson(resultPath);
+    // missing or malformed file is handled by mergeReviews, never treated as approval.
+    // `readJson` returns null for ENOENT but throws on a truncated/partial write, which
+    // would otherwise abort the whole host run and leave the task locked.
+    let result = null;
+    try { result = await readJson(resultPath); } catch { /* no verdict, not an error */ }
     const cls = classify({
       code: res.code, signal: res.signal, stderr: res.stderr,
       timedOut: res.timedOut, stopReason,
