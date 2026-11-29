@@ -14,9 +14,6 @@ import { spawnSync } from 'node:child_process';
 
 /* ------------------------------------------------------------ domain constants */
 
-/** Five canonical role labels (triage-labels.md): mutually exclusive, never stacked. */
-export const ROLE_LABELS = ['needs-triage', 'needs-info', 'ready-for-agent', 'ready-for-human', 'wontfix'];
-
 /**
  * Terminal task states (ops.md state machine). Single definition on purpose:
  * this list used to be written out inline in several places, and duplicated
@@ -379,8 +376,13 @@ export const PR_CONTRACT_SECTIONS = [
   'Review focus',
 ];
 
-/** Markdown section heading — ATX (`## X`) or a bold-only line (`**X**`). */
-const PR_SECTION_HEADING_RE = /^(?:#{1,6}\s+(.+?)|(?:\*\*|__)(.+?)(?:\*\*|__))\s*:?\s*$/;
+/**
+ * Markdown section heading — ATX (`## X`) or a bold marker (`**X**`), optionally
+ * followed by `: <text>`. The colon form is what authors actually write
+ * (`**What/why**: intent...`); without it `missingPrContractSections` reported all
+ * four sections missing for a compliant body and `validatePush` refused it.
+ */
+const PR_SECTION_HEADING_RE = /^(?:#{1,6}\s+(.+?)|(?:\*\*|__)(.+?)(?:\*\*|__))\s*(?::\s*.*)?$/;
 
 /** Normalise a heading for comparison: case, markup and `/`-`+`-`&` spacing. */
 const normalizePrSection = (s) => String(s ?? '')
@@ -489,146 +491,13 @@ export function planActions(t, outcome, { label, comment, note, push = null } = 
   return acts;
 }
 
-/** Human-readable description, used by report-mode reports and the Step Summary. */
-export function describeActions(actions) {
-  return actions.map((a) => {
-    if (a.kind === 'label') {
-      return `label #${a.number}: +${a.label}${a.stripRoles ? ' (remove other role labels)' : ''}`;
-    }
-    if (a.kind === 'push') return `push branch ${a.branch}${a.base ? ` (base ${a.base})` : ''}`;
-    if (a.kind === 'pr-create') {
-      return `open PR: ${a.branch} → ${a.base ?? 'default'} — ${firstLine(a.title)}`;
-    }
-    if (a.kind === 'close') return `close #${a.number} (comment: ${firstLine(a.body)})`;
-    return `comment #${a.number}: ${firstLine(a.body)}`;
-  });
-}
+import { applyActions, describeActions, planProposalIssue } from './actions.mjs';
 
-const firstLine = (s) => String(s ?? '').split('\n')[0].slice(0, 120);
+// Re-exported so existing importers (`entry.mjs`, `run.mjs`, the loop specs) keep
+// resolving these names from `shared/state.mjs`; the definitions live in a node-free
+// module so the browser-mode Test job can import them.
+export * from './actions.mjs';
 
-/** Never let a credential reach a log: git/gh stderr can echo what we passed them. */
-const redact = (s) => String(s ?? '')
-  .replace(/(x-access-token:)[A-Za-z0-9_-]+/g, '$1***')
-  .replace(/\b(gh[pousr]_)[A-Za-z0-9]{8,}/g, '$1***');
-
-/**
- * Execute write actions (only called on the auto / dry-run path). Failures only
- * warn; local state is never rolled back.
- *
- * This is the only place the loop writes to GitHub, and it runs in the host's own
- * process — a division of labour, not a permission boundary: host and agent share the
- * job token, and what actually bounds the loop is the `Main branch` ruleset (every
- * change through a reviewed PR). The host still owns the writes so that they come
- * from the agent's *result file*, in one place that can enforce the branch-name,
- * clean-tree and PR-marker rules. A failed `push`/`pr-create` aborts the rest of the
- * chain instead of labelling a PR that does not exist.
- */
-export function applyActions(actions, {
-  log = console.log, warn = console.warn, cwd = process.cwd(), exec = spawnSync,
-} = {}) {
-  const applied = [];
-  let aborted = null;
-  for (const a of actions) {
-    if (aborted) {
-      warn(`[loop] warn: skipping ${a.kind} — ${aborted} failed`);
-      continue;
-    }
-    const gh = (args) => exec('gh', args, { encoding: 'utf8' });
-    const sub = a.gh ?? 'issue'; // PRs go to gh pr, issues to gh issue
-    if (a.kind === 'push') {
-      // The job token. It is the only credential in the system, and it is deliberately
-      // *not* what bounds the loop: the `Main branch` ruleset refuses any push to a
-      // protected ref that is not part of a reviewed pull request, whichever token
-      // performs it. This check stays because the host pushes exactly one ref shape.
-      const token = process.env.GH_TOKEN;
-      if (!token) {
-        warn('[loop] warn: the host has no GitHub credential (GH_TOKEN unset) — cannot push.'
-          + ' On Actions this is `github.token`; locally, export GH_TOKEN (e.g.'
-          + ' `GH_TOKEN=$(gh auth token)`).');
-        aborted = 'push';
-        continue;
-      }
-      if (!LOOP_BRANCH_RE.test(a.branch)) {
-        warn(`[loop] warn: refusing to push "${a.branch}" — the host only ever pushes`
-          + ' branches matching loop/<issueNo>-<slug> (ops.md)');
-        aborted = 'push';
-        continue;
-      }
-      const dirty = exec('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' });
-      if (dirty.status !== 0) {
-        warn(`[loop] warn: git status failed in ${cwd}: ${redact(dirty.stderr)}`);
-        aborted = 'push';
-        continue;
-      }
-      if (dirty.stdout.trim()) {
-        warn('[loop] warn: the working tree is dirty — the agent left work uncommitted, so the'
-          + ' branch would not carry it and the PR would ship an incomplete diff; refusing to'
-          + ' push (the uncommitted work is lost with the checkout, which is why this fails'
-          + ' loudly instead of opening a hollow PR)');
-        aborted = 'push';
-        continue;
-      }
-      // `http.<url>.extraheader` keeps the token out of argv and out of any URL git
-      // might echo back in an error message.
-      const header = 'Authorization: Basic '
-        + Buffer.from(`x-access-token:${token}`).toString('base64');
-      const r = exec('git', [
-        '-c', `http.https://github.com/.extraheader=${header}`,
-        'push', `https://github.com/${a.repo}.git`, `HEAD:refs/heads/${a.branch}`,
-      ], { cwd, encoding: 'utf8' });
-      if (r.status !== 0) {
-        const err = redact(r.stderr);
-        warn(`[loop] warn: push ${a.branch} failed: ${err}`);
-        if (/workflow.*permission|refusing to allow/i.test(err)) {
-          warn('[loop] warn: the commit touches `.github/workflows/**`, which the job token'
-            + ' can never push (a `permissions:` block cannot grant the `workflows`'
-            + ' permission, and a PAT would carry the owner\'s ruleset bypass — see'
-            + ' "Branch protection is the gate" in scripts/loop/README.md). This task cannot'
-            + ' be completed by the loop: report it for a human instead of retrying.');
-        }
-        aborted = 'push';
-      } else { log(`[loop] git: pushed ${a.branch}`); applied.push(a); }
-    } else if (a.kind === 'pr-create') {
-      const args = ['pr', 'create', '-R', a.repo, '--head', a.branch,
-        '--title', a.title, '--body', a.body];
-      if (a.base) args.push('--base', a.base);
-      const r = gh(args);
-      if (r.status !== 0) {
-        warn(`[loop] warn: opening a PR for ${a.branch} failed: ${redact(r.stderr)}`);
-        aborted = 'pr-create';
-      } else {
-        // `gh pr create` prints the new PR's URL (and does not support --json).
-        const n = Number((/\/pull\/(\d+)/.exec(r.stdout ?? '') ?? [])[1]);
-        log(`[loop] gh: opened PR${Number.isInteger(n) ? ` #${n}` : ''} from ${a.branch}`);
-        applied.push({ ...a, prNumber: Number.isInteger(n) ? n : null });
-      }
-    } else if (a.kind === 'label') {
-      let stale = [];
-      if (a.stripRoles) {
-        const cur = gh([sub, 'view', String(a.number), '-R', a.repo, '--json', 'labels', '-q', '.labels[].name']);
-        stale = cur.status === 0
-          ? cur.stdout.trim().split('\n').filter(Boolean).filter((l) => ROLE_LABELS.includes(l) && l !== a.label)
-          : [];
-      }
-      const args = [sub, 'edit', String(a.number), '-R', a.repo, '--add-label', a.label];
-      for (const st of stale) args.push('--remove-label', st);
-      const r = gh(args);
-      if (r.status !== 0) warn(`[loop] warn: label ${a.label} failed: ${(r.stderr || '').trim()}`);
-      else { log(`[loop] gh: #${a.number} +label ${a.label}${stale.length ? `, -label ${stale.join(', ')}` : ''}`); applied.push(a); }
-    } else if (a.kind === 'close') {
-      const r = gh([sub, 'close', String(a.number), '-R', a.repo, '--comment', a.body]);
-      if (r.status !== 0) warn(`[loop] warn: close #${a.number} failed: `
-        + `${(r.stderr || '').trim()}`);
-      else { log(`[loop] gh: #${a.number} closed with comment`); applied.push(a); }
-    } else if (a.kind === 'comment') {
-      const r = gh([sub, 'comment', String(a.number), '-R', a.repo, '--body', a.body]);
-      if (r.status !== 0) warn(`[loop] warn: comment #${a.number} failed: `
-        + `${(r.stderr || '').trim()}`);
-      else { log(`[loop] gh: #${a.number} commented`); applied.push(a); }
-    }
-  }
-  return applied;
-}
 
 /* ---------------------------------------------------------- run lifecycle */
 
@@ -665,7 +534,8 @@ export async function appendActionBlock(s, runId, actions) {
  */
 export async function finishRun(s, {
   runId, outcome, note = null, comment = null, label = null, decision = null, pr = null,
-  push = null, tokens = null, writeLevel = 'report', noGithub = false,
+  push = null, proposal = null, repo = null, tokens = null,
+  writeLevel = 'report', noGithub = false,
   cwd = process.cwd(), exec = spawnSync, log = () => {}, warn = () => {},
 }) {
   if (!outcome) throw new Error('outcome is required');
@@ -722,8 +592,26 @@ export async function finishRun(s, {
   });
 
   if (!t) {
+    // The one write a system-level run may make: file its proposal (see
+    // `planProposalIssue`). At `report` write level it is queued in the report like
+    // any other action, so a dry run still shows what a human would have to file.
+    let systemActions = [];
+    let systemApplied = [];
+    if (proposal && !noGithub) {
+      systemActions = planProposalIssue(proposal, {
+        repo: repo ?? process.env.GITHUB_REPOSITORY ?? null, stage: start.stage, runId,
+      });
+      if (!systemActions.length) {
+        warn('[loop] warn: the result file carried a proposal the host refused to file '
+          + `(stage=${start.stage}; title/body missing or too short) — not filed`);
+      } else if (writeLevel === 'auto') {
+        systemApplied = applyActions(systemActions, { log, warn, cwd, exec });
+      } else {
+        await appendActionBlock(s, runId, systemActions);
+      }
+    }
     await renderStateSummary(s);
-    return { task: null, actions: [], applied: [] };
+    return { task: null, actions: systemActions, applied: systemApplied };
   }
 
   if (decision) {

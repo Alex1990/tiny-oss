@@ -22,6 +22,10 @@
 import { spawn } from 'node:child_process';
 import { PR_CONTRACT_SECTIONS } from './state.mjs';
 
+// Re-exported so `entry.mjs`/`review.mjs` keep importing `classify` from here; the
+// implementation lives in a node-free module so a spec can reach it in browser mode.
+export { classify } from './classify.mjs';
+
 /**
  * What each PR-contract section must contain (#73), keyed by the canonical heading
  * exported from `state.mjs`. Keeping the headings there and the hints here means the
@@ -32,6 +36,29 @@ const PR_CONTRACT_HINTS = {
   'Proof it works': 'the actual gate output / manual steps / logs — not "should work"',
   'Risk tier + AI role': 'which parts the agent produced; what breaks if the change is wrong',
   'Review focus': 'the one or two places human judgment is actually needed',
+};
+
+/**
+ * The skill each stage's opening ritual reads. The prompt used to derive the path
+ * from the stage name (`skills/<stage>/SKILL.md`), which 404s for `pr-review`
+ * (the skill is `review`), `feature`/`bugfix` (no such skill) and `deps`: 5 failed
+ * reads in the 2026-10-26 session-mining corpus, one per affected run, plus a wasted
+ * turn spent recovering. Every stage that reaches an agent is mapped here to files
+ * that exist; an unmapped stage keeps the old derivation so a new stage still gets
+ * a pointer instead of nothing.
+ */
+export const STAGE_SKILLS = {
+  triage: ['triage'],
+  // No `feature`/`bugfix`/`deps` skill exists: those stages do fact-finding first and
+  // are gated by `verify` at the end. The canonical list is `docs/norms/ops.md`
+  // ("Skills"): triage, research, verify, review, sweep, retro.
+  feature: ['research', 'verify'],
+  bugfix: ['research', 'verify'],
+  deps: ['verify'],
+  'pr-review': ['review'],
+  sweep: ['sweep'],
+  'retro-scheduled': ['retro'],
+  'retro-immediate': ['retro'],
 };
 
 /** Render the contract as the PR-body lines an author should produce. */
@@ -67,7 +94,12 @@ export const REVIEW_MODEL_CANDIDATES = [
 
 export function pickReviewModel(baseModel, override = null) {
   const base = baseModel || null;
-  if (override && override !== base) return override;
+  // pi silently falls back to the default model for an unknown `--model` id, which
+  // would collapse the two lenses onto the same model. Accept an override only when
+  // it is a known DeepSeek catalogue entry; otherwise use the catalogue default.
+  if (override && override !== base && REVIEW_MODEL_CANDIDATES.includes(override)) {
+    return override;
+  }
   return REVIEW_MODEL_CANDIDATES.find((m) => m !== base) ?? base;
 }
 
@@ -110,7 +142,10 @@ export function mergeReviews(reviewers) {
   const missing = reviewers.filter((r) => reviewerVerdict(r) === null);
 
   if (missing.length) {
-    const transient = missing.some((r) => r.cls?.kind === 'retry');
+    // `abort` (timeout / signal) is as transient as `retry`: a reviewer that never
+    // got to write a verdict must keep the task claimable, not route it to the human
+    // inbox as a task failure.
+    const transient = missing.some((r) => r.cls?.kind === 'retry' || r.cls?.kind === 'abort');
     const outcome = transient ? 'retry' : 'failed';
     const who = missing.map(describe).join(', ');
     const reasons = missing.map((r) => r.cls?.reason ?? 'no result file').join('; ');
@@ -199,7 +234,9 @@ export function buildPrompt({
   L.push('## Opening ritual (read in order, do not skip)');
   L.push('1. `AGENTS.md`');
   L.push('2. `docs/norms/ops.md`');
-  L.push(`3. \`skills/${stage.replace(/-scheduled$/, '')}/SKILL.md\` (if missing, use the skills the stage calls for, e.g. verify/review)`);
+  const skills = STAGE_SKILLS[stage] ?? [stage.replace(/-scheduled$/, '')];
+  L.push(`3. ${skills.map((s) => `\`skills/${s}/SKILL.md\``).join(' + ')}`
+    + ' (the skill(s) this stage runs by; a path missing on disk is a defect in this map, not a step to skip)');
   if (task) L.push(`4. \`state/tasks/${task.id}.json\``);
   L.push('');
   L.push('## This run');
@@ -319,12 +356,12 @@ export function buildPrompt({
   L.push('   ```');
   L.push('   The orchestrator reads this file and performs the state transition — one writer');
   L.push('   keeps the state layer consistent. Do NOT run `pnpm loop end` yourself.');
-  if (writeLevel === 'auto') {
+  if (writeLevel === 'auto' && !reviewSlot) {
     L.push('   For a product stage, add the PR proposal the host will execute:');
     L.push('   ```json');
     L.push('   "push": { "branch": "loop/<taskId>-<slug>", "base": "main",');
     L.push('             "title": "<PR title>",');
-    L.push(`             "body": "${prContractBodyLines().join('\\n\\n')}" }`);
+    L.push(`             "body": ${JSON.stringify(prContractBodyLines().join('\n\n'))} }`);
     L.push('   ```');
     L.push('   The PR body is part of the deliverable, not paperwork (docs/norms/ops.md');
     L.push('   "The loop PR contract"). Besides the two identity markers it must carry all');
@@ -479,40 +516,3 @@ export function runPi({
   });
 }
 
-/**
- * Failure classification (Q6 decision): machine failure → retry; agent-judged failure →
- * inbox; unclear → retry conservatively.
- * The inbox is for humans and must not be flooded by provider flakiness (otherwise the
- * human-intervention rate loses meaning).
- * Exit codes follow the run contract: 0 done / 1 failed→inbox / 2 abort / 3 retry suggested.
- */
-export function classify({ code, signal, stderr, timedOut, stopReason }) {
-  if (timedOut) return { exit: 2, kind: 'abort', reason: 'run timed out and was aborted' };
-  if (code === 0) return { exit: 0, kind: 'ok', reason: 'pi exited normally' };
-  if (code === 143 || code === 129 || signal) {
-    return { exit: 2, kind: 'abort', reason: `terminated by signal (${signal ?? code})` };
-  }
-  if (code === -1) {
-    return { exit: 3, kind: 'retry', reason: 'pi failed to start (install/path problem)' };
-  }
-  const s = String(stderr ?? '');
-  // Credential/config failures (missing key, invalid key, pi resolved no model): these are
-  // host configuration problems, not task problems, and must never push a task into the
-  // human inbox — observed: pi prints "No models available" when there is no key.
-  if (/no models? available|no model resolved|use \/login|api key|unauthorized|forbidden|401|403|invalid.*(token|key)|not authenticated/i.test(s)) {
-    return {
-      exit: 3, kind: 'retry',
-      reason: 'engine credential/config not ready → retry (check secrets)',
-    };
-  }
-  if (/rate.?limit|429|timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|socket hang up|502|503|504|overloaded|capacity/i.test(s)) {
-    return { exit: 3, kind: 'retry', reason: 'suspected transient provider/network flake → retry' };
-  }
-  if (stopReason === 'error' || stopReason === 'aborted') {
-    return { exit: 1, kind: 'failed', reason: `agent stopReason=${stopReason} → to inbox` };
-  }
-  return {
-    exit: 3, kind: 'retry',
-    reason: `exit code ${code} unclassifiable → retry conservatively`,
-  };
-}

@@ -25,7 +25,23 @@ description: Scheduled consistency pass over the loop system itself — reconcil
 4. Rebuild `state/SUMMARY.md` from the current state files.
 5. Write a sweep run record; surface anomalies (state/gh mismatch unresolved,
    deadlocks) in the summary for the human.
+6. Update `state/ANOMALIES.md` **through the helper, never with an anchored
+   `edit`**: `state/ANOMALIES.md` is ~1 500 lines rewritten by three stages a
+   week, and exact-match edits against it were the largest failed-tool-call
+   class in the session corpus (12 mismatches in 11 sessions). It rewrites the
+   `Last updated:` line, inserts your dated paragraph above the newest one and
+   derives the next section number:
+
+   ```
+   node scripts/loop/anomaly.mjs \
+     --updated "<date> (`<runId>`, daily **sweep**), HEAD `<sha>`" \
+     --note-file /tmp/note.md --section-file /tmp/section.md
+   ```
+
+   `/tmp/note.md` is the dated `**YYYY-MM-DD: …**` paragraph (newest first);
+   `/tmp/section.md` is `title` on line 1, body after it. Both optional.
 
 ## Done when
 - State and GitHub agree on every open item; expiry rules applied; summary
-  refreshed; anomalies listed.
+  refreshed; anomalies listed — and the ledger was written by the helper (no
+  failing `edit` retry loop).
