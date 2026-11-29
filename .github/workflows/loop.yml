@@ -63,11 +63,17 @@ concurrency:
 # loop applies with `GITHUB_TOKEN` raises an event GitHub deliberately does not turn
 # into a run. It lets the loop start workflows — not change `main`, not edit workflow
 # files (that needs `workflows`, which `permissions:` cannot grant).
+#
+# `security-events: read` is the Dependabot alerts scope: sweep step 3 must fold
+# dependency notices into tasks, and without it `repos/:owner/:repo/dependabot/alerts`
+# answers "Resource not accessible by integration" (measured in the 2026-11-15 and
+# 2026-11-22 sweeps — issue #99).
 permissions:
   contents: write
   issues: write
   pull-requests: write
   actions: write
+  security-events: read
 
 jobs:
   loop:
@@ -153,6 +159,10 @@ jobs:
           # `http.extraheader` with an explicit token. Defence in depth, not the
           # mechanism — what bounds the loop is the `Main branch` ruleset.
           persist-credentials: false
+          # Full history: the loop compares `main...HEAD` and pr-review needs a merge
+          # base. The default `--depth=1` made those diffs fail with "no merge base"
+          # — 12 failures / 6 sessions in the 2026-11-23 retro corpus (issue #99).
+          fetch-depth: 0
           ref: >-
             ${{
               github.event_name == 'workflow_dispatch' && github.ref
