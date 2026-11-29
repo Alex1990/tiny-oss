@@ -49,12 +49,15 @@ const PR_CONTRACT_HINTS = {
  */
 export const STAGE_SKILLS = {
   triage: ['triage'],
-  // No `feature`/`bugfix`/`deps` skill exists: those stages do fact-finding first and
-  // are gated by `verify` at the end. The canonical list is `docs/norms/ops.md`
-  // ("Skills"): triage, research, verify, review, sweep, retro.
+  // No `feature`/`bugfix`/`deps`/`security` skill exists: those stages do fact-finding
+  // first and are gated by `verify` at the end. The canonical list is `docs/norms/ops.md`
+  // ("Skills"): triage, research, verify, review, sweep, retro. Every stage in
+  // `STAGE_OUTCOMES` (state.mjs) must appear here: the fallback is a path that does not
+  // exist for `feature`/`bugfix`/`deps`/`security`, which is what this map removes.
   feature: ['research', 'verify'],
   bugfix: ['research', 'verify'],
   deps: ['verify'],
+  security: ['research', 'verify'],
   'pr-review': ['review'],
   sweep: ['sweep'],
   'retro-scheduled': ['retro'],
