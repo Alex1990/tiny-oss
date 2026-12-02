@@ -58,6 +58,15 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # `pnpm check:types` imports from `../dist`, so the bundles must exist
+      # first. Both gates run before Playwright: a broken build should fail
+      # in seconds, not after the browser download.
+      - name: Build (tsup + 7 .d.ts bundles)
+        run: pnpm build
+
+      - name: Type-check the public API
+        run: pnpm check:types
+
       - name: Install Playwright chromium
         run: pnpm exec playwright install --with-deps chromium
 
