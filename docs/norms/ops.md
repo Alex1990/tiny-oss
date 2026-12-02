@@ -93,12 +93,22 @@ Never do work outside the declared stage; never modify norms-layer files
 
 ## Metrics (why you record things)
 
-- Auto-acceptance rate = tasks that produced a PR and were merged (or
-  released) / tasks that produced a PR. Direct closes and pure replies never
-  enter the denominator.
+- Auto-acceptance rate = tasks that produced a PR and whose PR merged (or was
+  released) **with a gate verdict of `approve`** / tasks that produced a PR.
+  Direct closes and pure replies never enter the denominator.
+- Merged over the gate = tasks that produced a PR whose merge carried a
+  `request-changes` verdict / tasks that produced a PR. A merge is a fact; an
+  approval is the pr-review verdict stored on the PR task. Counting the first as
+  the second hides exactly the case this metric exists to expose.
+- Unverified = merged rows written before 2026-11-30 carry no verdict and enter
+  neither numerator. They are not backfilled: every task file still holds its
+  verdict, and rewriting the ledger would make the gap look like health.
 - Human-intervention rate = tasks routed to `needs-triage`/`needs-info`/
   `ready-for-human` / tasks triaged.
-- Both are computed from `state/metrics/acceptance.jsonl` + run end rows.
+- These are computed from `state/metrics/acceptance.jsonl` + run end rows. Every
+  `merged` row carries `verdict` and `reviewProblems`, attached at write time
+  from `state/tasks/<pr>.json` and `state/metrics/review-problems.jsonl`
+  (`shared/metrics.mjs`) — the router is pure and cannot read state.
 - The loop workflow writes acceptance events from PR close/merge and release
   events (sweep reconciles drift with `sweep-corrected`). You never write
   them; you only record runs, checkpoints, and task state.

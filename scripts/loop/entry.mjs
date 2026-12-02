@@ -38,6 +38,7 @@ import {
 import {
   route, eventKey, stageForIssue, humanClaimOf, reviewReopenOf, CLAIM_LABEL,
 } from './shared/route.mjs';
+import { enrichAcceptanceRow } from './shared/metrics.mjs';
 import { buildPrompt, runPi, parseEvents, summarize, classify } from './shared/agent.mjs';
 import { mineSessions } from './sessions.mjs';
 import { runDoubleReview } from './shared/review.mjs';
@@ -154,7 +155,7 @@ async function handleInbox({ ctx, repo }) {
  * them, a repeated event still repairs the task instead of leaving it stranded.
  */
 async function handleMetrics({ decision }) {
-  const row = { at: nowIso(), ...decision.metrics };
+  let row = { at: nowIso(), ...decision.metrics };
   if (row.event === 'released' && !row.taskId) {
     const cands = (await listTasks(S))
       .filter((t) => ['waiting-merge', 'accepted'].includes(t.status))
@@ -163,6 +164,15 @@ async function handleMetrics({ decision }) {
       row.taskId = cands[0].id;
       row.backfilledFrom = 'most-recent-waiting-merge';
     }
+  }
+  // #109: a merge is a fact; the gate verdict is the judgement the pr-review run
+  // stored on the PR task a few minutes earlier. Attach it here — the router is
+  // pure, and `accepted: merged` alone cannot tell "approved" from "merged over
+  // the gate". Only a merged row with a PR has a task to read.
+  if (row.event === 'merged' && row.pr) {
+    const task = await readJson(S.taskFile(row.pr));
+    const problems = await readJsonl(S.reviewProblemsFile);
+    row = enrichAcceptanceRow(row, { task, problems });
   }
   const wrote = await appendAcceptance(S, row);
 

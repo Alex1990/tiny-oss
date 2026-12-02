@@ -98,6 +98,7 @@ export function makeState(repoRoot) {
     reportsDir: d('reports'),
     summaryFile: path.join(root, 'SUMMARY.md'),
     acceptanceFile: path.join(d('metrics'), 'acceptance.jsonl'),
+    reviewProblemsFile: path.join(d('metrics'), 'review-problems.jsonl'),
     taskFile: (id) => path.join(d('tasks'), `${id}.json`),
     runFile: (rid) => path.join(d('runs'), `${rid}.jsonl`),
     lockFile: (id, stage) => path.join(d('locks'), `${id}-${stage}.lock`),
@@ -318,7 +319,14 @@ export async function renderStateSummary(s) {
   if (acc.length) {
     L.push('## Recent acceptance', '');
     for (const r of acc) {
-      L.push(`- ${r.event} task #${r.taskId}${r.pr ? ` pr #${r.pr}` : ''} accepted=${r.accepted ?? '-'} (${r.writer ?? '?'})`);
+      // A merge is a fact; the verdict is the pr-review judgement attached at write
+      // time (#109). Historical rows carry no verdict — render them as `-`, not as
+      // approval, so the summary never silently counts an overridden review as health.
+      const gate = r.event === 'merged'
+        ? ` verdict=${r.verdict ?? '-'}`
+          + (Number.isInteger(r.reviewProblems) ? ` problems=${r.reviewProblems}` : '')
+        : '';
+      L.push(`- ${r.event} task #${r.taskId}${r.pr ? ` pr #${r.pr}` : ''} accepted=${r.accepted ?? '-'}${gate} (${r.writer ?? '?'})`);
     }
     L.push('');
   }
