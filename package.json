@@ -121,7 +121,7 @@
     "esdk-obs-browserjs": "3.25.51",
     "hono": "^4.12.34",
     "husky": "^9.1.7",
-    "lint-staged": "^16.2.7",
+    "lint-staged": "^17.6.3",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.93.0",
     "playwright": "^1.65.0",
