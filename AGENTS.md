@@ -28,10 +28,9 @@ Conventional commits, and the type drives the user-facing `CHANGELOG.md`
 - `feat` / `fix` / `perf` — reaches users; only for changes to the published
   package's behaviour.
 - `docs` — user-facing documentation (`README.md`, `UPGRADING.md`).
-- `chore(<area>)` — repository maintenance no consumer sees: the loop host
-  (`scripts/loop/`), CI workflows, the norms layer (this file, `docs/norms/`,
-  `skills/`), tooling. Name the area: `chore(loop)`, `chore(ci)`,
-  `chore(norms)`.
+- `chore(<area>)` — repository maintenance no consumer sees: CI workflows,
+  the norms layer (this file, `docs/norms/`), tooling. Name the area:
+  `chore(ci)`, `chore(norms)`.
 
 Never use `fix` or `refactor` for maintenance work. Both are rendered in the
 CHANGELOG — `refactor` additionally carries a patch semver — so internal
@@ -42,26 +41,10 @@ iteration would read to a user as a change to the package.
 - Usage and per-provider options: `README.md`; building a custom provider: README "Extension" section and `src/provider.ts`.
 - Domain docs: `docs/norms/domain.md` (CONTEXT/ADR consumption, glossary usage).
 
-## Operations (loop)
+## Operations
 
-This repo is operated by an autonomous loop system. If you are a loop run
-(launched by `.github/workflows/loop.yml`), follow `docs/norms/ops.md` first.
-
-- Issue tracker: GitHub, via the `gh` CLI. Issues and PRs share one tracker and
-  one label system — PRs ARE a triage surface. See `docs/norms/issue-tracker.md`.
-- Triage labels: five canonical roles — `needs-triage`, `needs-info`,
-  `ready-for-agent`, `ready-for-human`, `wontfix`. Exact semantics:
-  `docs/norms/triage-labels.md`.
-- Release: the loop prepares and verifies; a human cuts the release with
-  `pnpm release` and publishes with `pnpm build && pnpm publish`. See
+- Issue tracker: GitHub, via the `gh` CLI. See `docs/norms/issue-tracker.md`.
+- Release: `pnpm release`, then `pnpm build && pnpm publish`. See
   `docs/norms/release.md`.
-- Skills: `skills/*/SKILL.md` (triage, research, verify, review, sweep, retro)
-  fix how each stage is done. Invoke them per `ops.md`, never skip the
-  opening/closing rituals.
-- State layer: task state, locks and metrics live in the loop's R2 state bucket
-  (synced into this checkout's `state/` dir for the duration of your run —
-  authoritative JSON + `SUMMARY.md`). Never keep cross-run state in your
-  context or in comments only.
-- Norms layer changes (this file, `docs/norms/*`, `skills/*`) are proposals:
-  open a PR, never merge your own change.
-- You are the maker or the checker, never both for the same change.
+- Norms layer changes (this file, `docs/norms/*`) are proposals: open a PR,
+  never merge your own change.

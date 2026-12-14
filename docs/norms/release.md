@@ -13,14 +13,6 @@ included. So the release commit travels as a PR too. What the owner's bypass
 (`bypass_mode: pull_request`) buys is _merging_ a PR without a second
 reviewer — which is what makes a solo release possible — not pushing one.
 
-## Loop preflight (recommended)
-
-The loop runs stage=release before you cut a release: all gates green, a
-version suggestion (feature → minor, fix/docs → patch, breaking → human),
-and a preview changelog. Read its report comment, then follow the Flow below
-yourself — `pnpm release`, `pnpm release:tag` and `pnpm publish` stay
-human-only.
-
 ## Flow
 
 1. **Start from a clean tree on an up-to-date `main`.** `bumpp --pr` refuses

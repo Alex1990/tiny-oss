@@ -1,7 +1,6 @@
 # Versioned Dependabot config. The version-update schedule used to live only in the
 # repository's UI settings — the PRs exist (e.g. #97, #91, #90) but no file in the
-# checkout describes them, so neither review nor the loop's sweep can see the policy
-# (issue #99, `state/ANOMALIES.md` row 4).
+# checkout described the policy.
 #
 # pnpm is handled through the `npm` ecosystem: Dependabot reads `pnpm-lock.yaml`
 # directly and keeps it current alongside `package.json`.
