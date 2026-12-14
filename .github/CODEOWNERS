@@ -1,9 +1,8 @@
 # Every change to the default branch needs an approving review from the repository
 # owner. Combined with `require_code_owner_review` in the `Main branch` ruleset, this
-# is what keeps the loop from merging its own work: the loop may open a pull request
-# against any path — including `scripts/loop/**`, the host it runs on — but it cannot
-# approve it (GitHub forbids approving your own PR) and a bot approval never
-# satisfies this rule, so a human has to say yes.
+# is what keeps unreviewed work out of `main`: a pull request cannot be approved by
+# its own author (GitHub forbids it) and a bot approval never satisfies this rule, so
+# a human has to say yes.
 #
 # Pull requests are evaluated against the CODEOWNERS of their *base* branch, so a PR
 # cannot rewrite the ownership it is subject to. The GitHub docs also recommend
