@@ -195,7 +195,7 @@ importers:
         version: 2.1.11(hono@4.13.16)
       '@types/ali-oss':
         specifier: ^6.23.3
-        version: 6.23.3
+        version: 6.23.5
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -1242,8 +1242,8 @@ packages:
   '@standard-schema/spec@1.1.0':
     resolution: {integrity: sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w==}
 
-  '@types/ali-oss@6.23.3':
-    resolution: {integrity: sha512-huSf6njkqhSeR37OMJTGMCyUg2d9Zp2AioefhYuUMeh0vNM+WybctrBor7bO/RcCbLCQI6sHn6NtPBIWALYVJg==}
+  '@types/ali-oss@6.23.5':
+    resolution: {integrity: sha512-91ZBFLUaqy2lBFKrhvggv40euT5T3/xx4x0/+NKjqPTDOqscnimSFQnZwdjSMa036ESO58TPQsrYAPbRGe3EaQ==}
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
@@ -3467,7 +3467,7 @@ snapshots:
 
   '@standard-schema/spec@1.1.0': {}
 
-  '@types/ali-oss@6.23.3': {}
+  '@types/ali-oss@6.23.5': {}
 
   '@types/chai@5.2.3':
     dependencies:
