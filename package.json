@@ -115,7 +115,7 @@
     "changelogen": "^0.6.2",
     "cos-js-sdk-v5": "^1.10.1",
     "dotenv": "^18.0.10",
-    "dts-bundle-generator": "^9.5.1",
+    "dts-bundle-generator": "^10.0.0",
     "esdk-obs-browserjs": "3.25.51",
     "hono": "^4.12.34",
     "husky": "^9.1.7",
